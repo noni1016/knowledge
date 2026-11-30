@@ -241,13 +241,15 @@ class CamEncoder(nn.Module):
             nn.Flatten(),
             nn.Linear(32 * 8 * 8, embed_dim),
         )
+        # keeps the fused embedding at a fixed scale before it enters the GRU
+        self.norm = nn.LayerNorm(embed_dim * NUM_CAMS)
 
     def forward(self, cams: torch.Tensor) -> torch.Tensor:
         # cams: (B, NUM_CAMS, 3, H, W) -> fuse into one embedding per batch item
         B, N, C, H, W = cams.shape
         flat = cams.reshape(B * N, C, H, W)
         emb = self.net(flat).reshape(B, N * self.net[-1].out_features)
-        return emb  # (B, OBS_EMBED_DIM)
+        return self.norm(emb)  # (B, OBS_EMBED_DIM)
 
 
 class CamDecoder(nn.Module):
