@@ -1,0 +1,108 @@
+# 05. 어댑터: Web 과 DB (`adapter/inbound/web`, `adapter/outbound/persistence`)
+
+## 1. 웹 어댑터 (인바운드)
+
+```kotlin
+@RestController
+@RequestMapping("/api/recordings")
+class RecordingController(
+    private val registerRecordingUseCase: RegisterRecordingUseCase,
+    private val getRecordingQuery: GetRecordingQuery,
+) {
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    fun register(@Valid @RequestBody request: RegisterRecordingRequest): RecordingResponse =
+        RecordingResponse.from(registerRecordingUseCase.register(request.toCommand()))
+}
+```
+
+같은 코드를 FastAPI 로 쓰면:
+
+```python
+router = APIRouter(prefix="/api/recordings")
+
+@router.post("", status_code=201, response_model=RecordingResponse)
+def register(request: RegisterRecordingRequest, use_case: RegisterRecordingUseCase = Depends(...)):
+    return RecordingResponse.from_domain(use_case.register(request.to_command()))
+```
+
+거의 같습니다. 컨트롤러가 하는 일은 딱 세 가지입니다.
+
+1. HTTP 요청 → `Command` 로 번역 (`request.toCommand()`)
+2. 유스케이스 호출
+3. 도메인 결과 → 응답 DTO 로 번역 (`RecordingResponse.from(...)`)
+
+### DTO 를 왜 따로 두나
+
+`Recording` 도메인 객체를 그대로 JSON 으로 내보내면, 도메인에 필드 하나 추가할 때마다 API 응답이 바뀝니다.
+API 는 외부와의 약속이라 도메인과 다른 속도로 바뀌어야 합니다. FastAPI 에서 SQLAlchemy 모델과
+`response_model` 을 따로 두는 것과 같은 이유입니다.
+
+### 입력 검증은 두 군데에서
+
+- `@field:NotBlank`, `@field:Min(0)` (DTO): **형식** 검증. 빈 문자열, 음수 → 400. Pydantic 의 `Field(...)` 와 같음.
+- `Recording.register()` 의 `require` (도메인): **규칙** 검증. 어떤 입구로 들어와도 반드시 적용됨.
+
+### 예외 → HTTP 상태 코드
+
+`ApiExceptionHandler` 가 번역합니다. 도메인/애플리케이션은 "404" 라는 개념을 모릅니다.
+
+| 예외 | HTTP |
+|---|---|
+| `RecordingNotFoundException` | 404 |
+| `IllegalArgumentException` (require 실패, 잘못된 UUID) | 400 |
+| `IllegalStateException` (check 실패) | 409 |
+| `@Valid` 실패 | 400 (Spring 기본) |
+
+응답 형식은 표준 `ProblemDetail`(RFC 9457) 입니다.
+
+## 2. 영속성 어댑터 (아웃바운드)
+
+세 파일이 한 세트입니다.
+
+| 파일 | 역할 | SQLAlchemy 로 치면 |
+|---|---|---|
+| `RecordingJpaEntity.kt` | 테이블 모양 | `class RecordingRow(Base)` |
+| `SpringDataRepositories.kt` | 쿼리 자동 생성 | `session.query(...)` 를 대신 써주는 도구 |
+| `RecordingPersistenceAdapter.kt` | 포트 구현 + 변환 | `crud.py` |
+
+### Spring Data JPA 의 "메서드 이름 쿼리"
+
+```kotlin
+interface RecordingJpaRepository : JpaRepository<RecordingJpaEntity, UUID> {
+    fun findAllByStatusOrderByRegisteredAtDesc(status: RecordingStatus): List<RecordingJpaEntity>
+}
+```
+
+구현을 안 써도 Spring 이 메서드 이름을 해석해서
+`SELECT * FROM recordings WHERE status = ? ORDER BY registered_at DESC` 를 만들어 줍니다.
+`save`, `findById` 는 `JpaRepository` 에 기본으로 있습니다.
+
+### JPA 엔티티와 도메인을 왜 나누나
+
+JPA 는 "인자 없는 생성자", "`var` 필드", "프록시를 위한 open 클래스" 같은 요구사항이 있습니다
+(`build.gradle.kts` 의 `kotlin("plugin.jpa")` 가 이걸 자동으로 맞춰줍니다).
+이걸 도메인 `Recording` 에 퍼뜨리면 `private set` 같은 보호 장치를 쓸 수 없게 됩니다.
+그래서 어댑터 안에서 `toEntity()` / `toDomain()` 로 변환합니다.
+
+반려 사유 리스트를 줄바꿈으로 이어 붙여 한 컬럼에 저장하는 것도 "DB 사정"이라 어댑터 안에만 있습니다.
+
+### 테이블은 누가 만드나
+
+`application.yml` 의 `spring.jpa.hibernate.ddl-auto: update` 가 앱 시작 시 엔티티를 보고 테이블을 만들어 줍니다.
+학습용으로는 편하지만, 실무에서는 Flyway/Liquibase 로 마이그레이션 SQL 을 버전 관리합니다
+(Alembic 과 같은 역할).
+
+PostgreSQL 에 직접 들어가서 보고 싶으면:
+
+```bash
+docker exec -it recordinghub-postgres psql -U recordinghub -d recordinghub
+\dt
+select id, status, reject_reasons from recordings;
+```
+
+## 기억이 흐릿할 때 다시 볼 것
+
+- 컨트롤러는 번역만. 비즈니스 판단이 들어가면 잘못된 것.
+- 요청 DTO → Command → 도메인 → 응답 DTO. 경계마다 모양이 바뀐다.
+- JPA 엔티티는 어댑터 내부 사정. 서비스는 `RecordingStore` 만 본다.

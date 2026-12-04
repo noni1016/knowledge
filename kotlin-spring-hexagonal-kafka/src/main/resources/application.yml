@@ -1,0 +1,40 @@
+# FastAPI 의 .env / settings.py 역할. 환경변수로 덮어쓸 수 있다.
+#   예) SPRING_KAFKA_BOOTSTRAP_SERVERS=other-host:9092 ./gradlew bootRun
+spring:
+  application:
+    name: recording-hub
+
+  datasource:
+    url: jdbc:postgresql://localhost:5432/recordinghub
+    username: recordinghub
+    password: recordinghub
+
+  jpa:
+    hibernate:
+      # 엔티티를 보고 테이블을 자동 생성/수정 (학습용). 실무에서는 Flyway 같은 마이그레이션 도구를 쓴다.
+      ddl-auto: update
+    open-in-view: false
+
+  kafka:
+    bootstrap-servers: localhost:9092
+    consumer:
+      # 처음 붙는 컨슈머 그룹은 토픽의 맨 처음 메시지부터 읽는다.
+      auto-offset-reset: earliest
+    producer:
+      acks: all
+      properties:
+        # Kafka 가 꺼져 있을 때 send() 가 기본 60초 동안 멈춰 있지 않도록 5초로 줄인다.
+        max.block.ms: 5000
+
+server:
+  port: 8080
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+logging:
+  level:
+    com.example.recordinghub: DEBUG
