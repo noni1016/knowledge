@@ -10,6 +10,7 @@
 | [`python-syntax/`](./python-syntax) | Python 문법을 주제별 12개 Jupyter 노트북으로 정리 (변수/타입부터 데코레이터, OOP, 제너레이터, 타입힌트, 동시성까지) |
 | [`food101-classification/`](./food101-classification) | Food-101 101개 음식 카테고리를 ImageNet 사전학습 ResNet-18로 전이학습 (테스트 정확도 74.93%) |
 | [`video-classification/`](./video-classification) | 사전학습된 3D CNN(`r3d_18`)으로 UCF101 영상 일부를 파인튜닝하며 영상 데이터 학습 방법을 익히는 노트북 모음 |
+| [`kotlin-spring-hexagonal-kafka/`](./kotlin-spring-hexagonal-kafka) | Kotlin + Spring Boot 백엔드를 헥사고날 아키텍처로 짜고 Kafka 프로듀서/컨슈머로 센서 녹화 메타데이터를 처리하는 토이프로젝트 (FastAPI 비유로 설명, docker-compose 로 로컬 실행) |
 
 ## GitHub Pages 배포
 
