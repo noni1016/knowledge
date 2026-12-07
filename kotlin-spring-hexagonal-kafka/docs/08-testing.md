@@ -1,8 +1,11 @@
 # 08. 테스트 전략
 
+테스트는 "코드가 의도대로 동작하는지 자동으로 확인하는 코드"입니다. `@Test` 가 붙은 함수 하나가 테스트 하나이고,
+`assertEquals(기대값, 실제값)` 이 다르면 실패합니다.
+
 ```bash
 ./gradlew test                                   # 전부 (약 30초, Docker 불필요)
-./gradlew test --tests '*RecordingServiceTest'   # 하나만 (pytest -k 와 비슷)
+./gradlew test --tests '*RecordingServiceTest'   # 이름이 맞는 테스트만
 ```
 
 결과 리포트: `build/reports/tests/test/index.html` 을 브라우저로 열면 `@DisplayName` 의 한글 이름으로 보입니다.
@@ -27,7 +30,7 @@ private val service = RecordingService(store, events, QualityPolicy(), fixedCloc
 ```
 
 Spring 도 안 띄우고 그냥 생성자로 만듭니다. 서비스가 Spring 을 몰라서 가능한 일입니다.
-Python 에서 `unittest.mock` 대신 간단한 fake 클래스를 만들어 쓰는 것과 같습니다.
+진짜 DB 대신 `Map` 에 저장하고, 진짜 Kafka 대신 `List` 에 쌓는 작은 클래스입니다 (`application/Fakes.kt`).
 mock 라이브러리 없이 "이벤트가 몇 개 나갔나"를 그냥 리스트 길이로 확인할 수 있어 읽기 쉽습니다.
 
 ## 3단계: ArchUnit
@@ -51,7 +54,7 @@ class RecordingFlowIntegrationTest
 
 - `@EmbeddedKafka`: 테스트 JVM 안에서 진짜 Kafka 브로커를 띄우고, 그 주소를 `spring.kafka.bootstrap-servers` 에 넣어줍니다.
 - DB 는 `src/test/resources/application.yml` 에서 H2 메모리 DB 로 바꿔 둡니다.
-- `MockMvc` 는 FastAPI 의 `TestClient` 처럼 실제 포트를 안 열고 HTTP 요청을 흉내 냅니다.
+- `MockMvc` 는 실제 포트를 열지 않고 HTTP 요청을 흉내 내서 컨트롤러에 바로 전달하는 테스트 도구입니다.
 - Kafka 처리는 비동기라 바로 확인하면 아직 `REGISTERED` 입니다. 그래서 **Awaitility** 로 "20초 안에 VALIDATED 가 될 때까지" 기다립니다.
 
 ```kotlin

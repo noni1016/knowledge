@@ -10,7 +10,8 @@ import java.time.Instant
 import java.util.UUID
 
 /**
- * DB 테이블과 1:1 로 대응하는 JPA 엔티티 (SQLAlchemy 의 `class Recording(Base)` 와 같은 역할).
+ * DB 테이블과 1:1 로 대응하는 JPA 엔티티. 이 클래스의 필드 하나 = recordings 테이블의 컬럼 하나.
+ * JPA 가 이 클래스를 보고 INSERT/SELECT SQL 을 대신 만들어 준다.
  *
  * 도메인 Recording 과 일부러 다른 클래스로 둔다.
  *   - JPA 는 "인자 없는 생성자", "var 필드" 같은 제약을 요구하는데 이걸 도메인에 퍼뜨리고 싶지 않다.

@@ -7,7 +7,6 @@ package com.example.recordinghub.adapter.kafka.contract
  * 도메인 이벤트(RecordingRegistered)를 그대로 JSON 으로 내보내지 않고 따로 만든 이유:
  *   - 도메인 클래스 이름/필드를 바꿀 때마다 다른 팀(컨슈머)의 코드가 깨지면 안 된다.
  *   - 메시지는 "외부에 공개된 API" 라서 도메인과 다른 속도로 바뀌어야 한다.
- * FastAPI 에서 SQLAlchemy 모델과 Pydantic 응답 스키마를 따로 두는 것과 같은 이유다.
  */
 object KafkaTopics {
     const val RECORDING_REGISTERED = "recording.registered"
