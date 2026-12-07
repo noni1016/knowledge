@@ -10,8 +10,9 @@ import jakarta.validation.constraints.NotNull
 import java.time.Instant
 
 /**
- * HTTP 요청/응답 모양 (FastAPI 의 Pydantic 모델과 같은 역할).
- * @field:NotBlank 등은 Pydantic 의 Field(min_length=1) 같은 입력 검증이다.
+ * DTO(Data Transfer Object): HTTP 로 주고받는 JSON 의 "모양"을 정의한 클래스.
+ * 들어온 JSON 은 Spring 이 자동으로 이 클래스로 바꿔주고, 응답 클래스는 자동으로 JSON 이 된다.
+ * @field:NotBlank(빈 문자열 금지), @field:Min(0)(0 이상) 은 입력 검증 규칙이다. 어기면 자동으로 400 응답.
  */
 data class RegisterRecordingRequest(
     @field:NotBlank val vehicleId: String,

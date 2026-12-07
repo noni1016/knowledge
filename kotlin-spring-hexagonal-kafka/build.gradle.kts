@@ -1,4 +1,5 @@
-// Gradle 빌드 스크립트 (Python으로 치면 pyproject.toml + requirements.txt 역할)
+// Gradle 빌드 스크립트: "이 프로젝트가 어떤 라이브러리를 쓰고, 어떻게 빌드하는지" 적어두는 파일.
+// (Node 의 package.json 과 같은 역할. ./gradlew 를 실행하면 여기 적힌 라이브러리를 자동으로 내려받는다.)
 plugins {
     kotlin("jvm") version "2.4.21"
     // Spring은 클래스를 상속(프록시)해서 기능을 붙이는데, Kotlin 클래스는 기본이 final이라
@@ -24,10 +25,10 @@ repositories {
 }
 
 dependencies {
-    // --- 웹 (FastAPI의 라우터 역할) ---
+    // --- 웹: HTTP 요청을 받아서 응답하는 기능 ---
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-validation")
-    // --- DB (SQLAlchemy 역할) ---
+    // --- DB: 자바 객체를 테이블에 저장/조회하는 기능 (SQL 을 직접 안 써도 됨) ---
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     runtimeOnly("org.postgresql:postgresql")
     // --- Kafka ---
@@ -38,7 +39,7 @@ dependencies {
     implementation("org.jetbrains.kotlin:kotlin-reflect")
     implementation("tools.jackson.module:jackson-module-kotlin")
 
-    // --- 테스트 (pytest 역할) ---
+    // --- 테스트: ./gradlew test 로 실행되는 자동 검사 코드용 ---
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
     testImplementation("org.springframework.boot:spring-boot-starter-kafka-test")

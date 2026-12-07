@@ -18,7 +18,7 @@ import tools.jackson.module.kotlin.readValue
  * 핵심 포인트: groupId 가 RecordingValidatorListener 와 다르다.
  * Kafka 는 "컨슈머 그룹마다" 메시지를 한 번씩 전달하므로,
  * 같은 recording.registered 메시지를 validator 도 받고 audit 도 받는다.
- * (FastAPI 의 BackgroundTasks 와 달리, 보내는 쪽은 누가 받는지 전혀 모른다.)
+ * 보내는 쪽(RecordingKafkaPublisher)은 누가 받는지 전혀 모른다. 받는 쪽을 늘려도 보내는 코드는 그대로다.
  */
 @Component
 class AuditListener(

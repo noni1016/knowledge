@@ -7,7 +7,8 @@ import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
 
 /**
- * 예외 → HTTP 응답 번역기. FastAPI 의 @app.exception_handler(...) 와 같다.
+ * 예외 → HTTP 응답 번역기. 어느 컨트롤러에서 예외가 나든 여기로 모여서 404/400/409 같은 응답으로 바뀐다.
+ * (Express 의 에러 처리 미들웨어 app.use((err, req, res, next) => ...) 와 같은 역할)
  * 도메인/애플리케이션은 HTTP 상태코드를 모르고, 여기서만 404/400 으로 바꾼다.
  */
 @RestControllerAdvice

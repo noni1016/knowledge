@@ -7,7 +7,6 @@ import kotlin.test.assertEquals
 
 /**
  * 도메인 테스트: Spring 도, DB 도, Kafka 도 없이 순수 Kotlin 객체만으로 돈다. 그래서 가장 빠르다.
- * (pytest 로 순수 함수 테스트하는 것과 똑같은 느낌)
  *
  * 테스트 이름은 영어 + @DisplayName(한글) 조합으로 썼다.
  * 백틱 한글 함수명(`등록하면 REGISTERED`)은 OS 로케일이 UTF-8 이 아니면 컴파일이 깨질 수 있기 때문.

@@ -32,8 +32,8 @@ class Recording private constructor(...) {
 - `require` 는 "입력값이 잘못됨"(→ `IllegalArgumentException` → HTTP 400),
   `check` 는 "지금 상태에서 할 수 없는 일"(→ `IllegalStateException` → HTTP 409) 입니다.
 
-Python 으로 치면 Pydantic 모델처럼 필드만 있는 "데이터 주머니"가 아니라,
-**데이터 + 그 데이터를 지키는 규칙**을 같이 가진 객체입니다.
+필드만 있는 "데이터 주머니"가 아니라, **데이터 + 그 데이터를 지키는 규칙**을 같이 가진 객체입니다.
+그래서 이 녹화의 상태가 이상하게 바뀌는 버그가 생기면, 찾아볼 곳은 이 파일 하나뿐입니다.
 
 ## 2. `RecordingId`: value class
 
@@ -44,7 +44,6 @@ value class RecordingId(val value: UUID)
 
 그냥 `UUID` 를 써도 되지만, `fun validate(id: UUID)` 에 실수로 차량 ID 를 넣어도 컴파일러는 모릅니다.
 `RecordingId` 로 감싸면 타입이 달라져서 컴파일 단계에서 걸립니다. 런타임에는 그냥 UUID 라 비용이 없습니다.
-(Python 의 `NewType("RecordingId", UUID)` 와 비슷한데, 진짜로 강제된다는 점이 다릅니다.)
 
 ## 3. `QualityPolicy` 와 sealed `QualityResult`
 

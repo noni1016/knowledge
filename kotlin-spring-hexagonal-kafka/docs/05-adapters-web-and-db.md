@@ -16,17 +16,18 @@ class RecordingController(
 }
 ```
 
-같은 코드를 FastAPI 로 쓰면:
+줄마다 풀어 쓰면:
 
-```python
-router = APIRouter(prefix="/api/recordings")
+- `@RestController`: 이 클래스는 HTTP 요청을 받는다. 함수가 돌려준 객체는 JSON 으로 바꿔서 응답한다.
+- `@RequestMapping("/api/recordings")` + `@PostMapping`: `POST /api/recordings` 요청이 오면 `register()` 를 실행한다.
+- `@ResponseStatus(HttpStatus.CREATED)`: 성공하면 상태 코드 201 로 응답한다.
+- `@Valid @RequestBody request: RegisterRecordingRequest`: 요청 본문 JSON 을 `RegisterRecordingRequest` 객체로 바꾸고, 검증 규칙을 검사해서 넣어준다.
+- 생성자의 `registerRecordingUseCase`: Spring 이 넣어준 서비스 (01번 4-2절).
 
-@router.post("", status_code=201, response_model=RecordingResponse)
-def register(request: RegisterRecordingRequest, use_case: RegisterRecordingUseCase = Depends(...)):
-    return RecordingResponse.from_domain(use_case.register(request.to_command()))
-```
+**(Express 라면)** `router.post("/", (req, res) => res.status(201).json(...))` 와 하는 일이 같습니다.
+JSON 파싱(`express.json()`), 입력 검사, 상태 코드 지정을 꼬리표로 처리한다는 점만 다릅니다.
 
-거의 같습니다. 컨트롤러가 하는 일은 딱 세 가지입니다.
+컨트롤러가 하는 일은 딱 세 가지입니다.
 
 1. HTTP 요청 → `Command` 로 번역 (`request.toCommand()`)
 2. 유스케이스 호출
@@ -35,12 +36,12 @@ def register(request: RegisterRecordingRequest, use_case: RegisterRecordingUseCa
 ### DTO 를 왜 따로 두나
 
 `Recording` 도메인 객체를 그대로 JSON 으로 내보내면, 도메인에 필드 하나 추가할 때마다 API 응답이 바뀝니다.
-API 는 외부와의 약속이라 도메인과 다른 속도로 바뀌어야 합니다. FastAPI 에서 SQLAlchemy 모델과
-`response_model` 을 따로 두는 것과 같은 이유입니다.
+API 는 외부와의 약속이라 도메인과 다른 속도로 바뀌어야 합니다.
+또 도메인에는 있지만 밖에 보여주면 안 되는 값이 생길 수도 있습니다. 그래서 "밖에 보여줄 모양"을 따로 정의합니다.
 
 ### 입력 검증은 두 군데에서
 
-- `@field:NotBlank`, `@field:Min(0)` (DTO): **형식** 검증. 빈 문자열, 음수 → 400. Pydantic 의 `Field(...)` 와 같음.
+- `@field:NotBlank`, `@field:Min(0)` (DTO): **형식** 검증. 빈 문자열, 음수 → 400.
 - `Recording.register()` 의 `require` (도메인): **규칙** 검증. 어떤 입구로 들어와도 반드시 적용됨.
 
 ### 예외 → HTTP 상태 코드
@@ -60,11 +61,24 @@ API 는 외부와의 약속이라 도메인과 다른 속도로 바뀌어야 합
 
 세 파일이 한 세트입니다.
 
-| 파일 | 역할 | SQLAlchemy 로 치면 |
-|---|---|---|
-| `RecordingJpaEntity.kt` | 테이블 모양 | `class RecordingRow(Base)` |
-| `SpringDataRepositories.kt` | 쿼리 자동 생성 | `session.query(...)` 를 대신 써주는 도구 |
-| `RecordingPersistenceAdapter.kt` | 포트 구현 + 변환 | `crud.py` |
+| 파일 | 역할 |
+|---|---|
+| `RecordingJpaEntity.kt` | 테이블 모양. 필드 하나 = 컬럼 하나 |
+| `SpringDataRepositories.kt` | SQL 을 자동으로 만들어주는 인터페이스 |
+| `RecordingPersistenceAdapter.kt` | 포트 구현 + 도메인 ↔ 엔티티 변환 |
+
+### JPA 가 뭘 대신해 주나
+
+**(Express + MySQL 이라면)** 이렇게 SQL 을 직접 썼을 거예요.
+
+```js
+await db.query("INSERT INTO recordings (id, vehicle_id, status) VALUES (?, ?, ?)", [id, vehicleId, status]);
+const [rows] = await db.query("SELECT * FROM recordings WHERE id = ?", [id]);
+```
+
+JPA 는 `@Entity` 가 붙은 클래스를 보고 이런 SQL 을 대신 만들어 줍니다.
+`repository.save(entity)` 를 부르면 INSERT(없으면) 또는 UPDATE(있으면)가, `repository.findById(id)` 를 부르면 SELECT 가 실행됩니다.
+DB 의 행(row) 을 객체로, 객체를 행으로 바꿔주는 이런 도구를 **ORM** 이라고 부릅니다.
 
 ### Spring Data JPA 의 "메서드 이름 쿼리"
 
@@ -91,7 +105,7 @@ JPA 는 "인자 없는 생성자", "`var` 필드", "프록시를 위한 open 클
 
 `application.yml` 의 `spring.jpa.hibernate.ddl-auto: update` 가 앱 시작 시 엔티티를 보고 테이블을 만들어 줍니다.
 학습용으로는 편하지만, 실무에서는 Flyway/Liquibase 로 마이그레이션 SQL 을 버전 관리합니다
-(Alembic 과 같은 역할).
+(테이블 변경 이력을 SQL 파일로 남겨두고 순서대로 적용하는 도구).
 
 PostgreSQL 에 직접 들어가서 보고 싶으면:
 

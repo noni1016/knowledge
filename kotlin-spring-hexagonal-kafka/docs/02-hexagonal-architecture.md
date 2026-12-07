@@ -1,21 +1,30 @@
 # 02. 헥사고날 아키텍처는 왜 쓰나
 
-## 1. 흔한 시작: 레이어드 구조
+## 1. 흔한 시작: 한 파일에 다 넣기
 
-FastAPI 튜토리얼대로 짜면 보통 이렇게 됩니다.
+처음 서버를 만들 때는 보통 요청 처리 함수 안에 모든 걸 넣습니다. Express + MySQL 이라면 이런 모양이죠.
 
+```js
+app.post("/api/recordings", async (req, res) => {
+  if (req.body.durationSeconds < 0) return res.status(400).send("bad");        // 입력 검사
+  await db.query("INSERT INTO recordings ...", [...]);                           // DB 저장
+  await kafkaProducer.send({ topic: "recording.registered", ... });              // 메시지 발행
+  res.status(201).json({ ... });                                                 // 응답
+});
 ```
-router.py  →  service.py  →  crud.py (SQLAlchemy)  →  DB
-```
 
-작을 때는 문제없습니다. 그런데 커지면 이런 일이 생깁니다.
+작을 때는 이게 제일 빠릅니다. 그런데 기능이 늘어나면 이런 일이 생깁니다.
 
-- `service.py` 가 SQLAlchemy 모델을 직접 받고 돌려준다 → DB 컬럼 하나 바꾸면 서비스 로직까지 수정
-- 비즈니스 규칙("REJECTED 된 건 다시 검증 못 함")이 router, service, crud 에 흩어진다
-- 서비스 테스트를 하려면 DB 를 띄워야 한다
-- Kafka 를 붙이면 service 안에 `producer.send(...)` 가 섞여 들어간다
+- "REJECTED 된 녹화는 다시 검사하지 않는다" 같은 **규칙**이 여러 요청 함수에 복사돼 흩어진다.
+- 같은 등록 기능을 Kafka 메시지로도 받고 싶으면 이 함수 내용을 또 복사해야 한다.
+- 테이블 컬럼 이름 하나 바꾸면 SQL 이 들어간 모든 함수를 찾아 고쳐야 한다.
+- 이 함수를 테스트하려면 진짜 MySQL 과 Kafka 를 띄워야 한다.
 
-공통 원인은 **비즈니스 로직이 인프라(DB, Kafka, HTTP)에 의존한다**는 것입니다.
+공통 원인은 **비즈니스 규칙과 기술(HTTP, SQL, Kafka)이 한 덩어리로 섞여 있다**는 것입니다.
+
+그래서 보통은 파일을 "라우터 → 서비스 → DB 접근" 으로 나누는 **레이어드 구조**로 갑니다.
+그것만으로도 많이 좋아지지만, 서비스가 여전히 DB 라이브러리를 직접 부르기 때문에 위 문제 중 3, 4번이 남습니다.
+헥사고날은 여기서 한 걸음 더 나갑니다.
 
 ## 2. 헥사고날(포트와 어댑터)의 아이디어
 

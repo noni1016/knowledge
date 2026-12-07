@@ -64,7 +64,7 @@ fun recordingService(store: RecordingStore, publisher: RecordingEventPublisher, 
 ```
 
 - application 계층이 Spring 을 import 하지 않게 됩니다 (ArchUnit 이 이걸 검사함).
-- "무엇을 무엇에 연결했는지"가 한 파일에 모여서 보입니다. FastAPI 의 `dependencies.py` 같은 역할입니다.
+- "무엇을 무엇에 연결했는지"가 한 파일에 모여서 보입니다. 01번 문서 4-2절의 "직접 new 해서 연결하기"를 이 파일이 대신 보여줍니다.
 - 실무에서는 `@Service` 정도는 허용하는 팀도 많습니다. 정답이 아니라 선택입니다.
 
 `Clock` 을 주입받는 것도 같은 이유입니다. `Instant.now()` 를 직접 부르면 테스트에서 시간을 고정할 수 없습니다.
