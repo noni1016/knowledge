@@ -1,7 +1,6 @@
 package com.example.recordinghub.adapter.inbound.web
 
 import com.example.recordinghub.application.port.inbound.RegisterRecordingCommand
-import com.example.recordinghub.domain.AuditEntry
 import com.example.recordinghub.domain.Recording
 import com.example.recordinghub.domain.SensorType
 import jakarta.validation.constraints.Min
@@ -31,8 +30,6 @@ data class RecordingResponse(
     val durationSeconds: Long,
     val sizeBytes: Long,
     val storageUri: String,
-    val status: String,
-    val rejectReasons: List<String>,
     val registeredAt: Instant,
 ) {
     companion object {
@@ -43,20 +40,7 @@ data class RecordingResponse(
             durationSeconds = r.durationSeconds,
             sizeBytes = r.sizeBytes,
             storageUri = r.storageUri,
-            status = r.status.name,
-            rejectReasons = r.rejectReasons,
             registeredAt = r.registeredAt,
         )
-    }
-}
-
-data class AuditEntryResponse(
-    val eventType: String,
-    val recordingId: String,
-    val detail: String,
-    val recordedAt: Instant,
-) {
-    companion object {
-        fun from(e: AuditEntry) = AuditEntryResponse(e.eventType, e.recordingId.toString(), e.detail, e.recordedAt)
     }
 }

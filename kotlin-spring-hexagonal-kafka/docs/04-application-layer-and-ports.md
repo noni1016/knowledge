@@ -1,82 +1,117 @@
 # 04. 애플리케이션 계층과 포트 (`application/`)
 
-## 1. 인바운드 포트 = 유스케이스
+이 계층에는 세 종류의 파일이 있습니다.
+
+| 폴더 | 파일 | 한 줄 설명 |
+|---|---|---|
+| `port/inbound/` | `RegisterRecordingUseCase`, `GetRecordingQuery` | 바깥에서 이 앱에 **시킬 수 있는 일** 목록 (인터페이스) |
+| `port/outbound/` | `RecordingStore`, `RecordingEventPublisher` | 이 앱이 바깥에 **부탁하는 일** 목록 (인터페이스) |
+| `service/` | `RecordingService` | 위 약속들을 실제로 연결해서 일하는 클래스 |
+
+## 1. 인터페이스가 처음이라면
+
+인터페이스는 **"이런 함수가 있어야 한다"는 약속만 적고, 내용은 비워둔 것**입니다.
+
+```kotlin
+interface RecordingStore {
+    fun save(recording: Recording): Recording
+    fun findById(recordingId: RecordingId): Recording?
+    fun findAll(): List<Recording>
+}
+```
+
+이 약속을 지키는(구현하는) 클래스는 `: RecordingStore` 를 붙이고 함수 내용을 채웁니다.
+
+```kotlin
+class RecordingPersistenceAdapter(...) : RecordingStore {        // 진짜 DB 로 구현
+    override fun save(recording: Recording) = repository.save(...)
+}
+class InMemoryRecordingStore : RecordingStore {                  // 테스트용으로 Map 에 구현
+    override fun save(recording: Recording) { data[recording.id] = recording; ... }
+}
+```
+
+`RecordingService` 는 `RecordingStore` 라는 **약속만** 알고 씁니다. 그래서 진짜 DB 를 넣어도, 테스트용 Map 을 넣어도 똑같이 동작합니다.
+전원 콘센트를 생각하면 쉽습니다. 콘센트 모양(인터페이스)만 맞으면 어떤 기계든 꽂을 수 있습니다.
+
+## 2. 인바운드 포트 = 유스케이스
 
 ```kotlin
 interface RegisterRecordingUseCase {
     fun register(command: RegisterRecordingCommand): Recording
 }
-interface ValidateRecordingUseCase { fun validate(recordingId: RecordingId): Recording }
-interface GetRecordingQuery { fun get(...); fun list(...) }
-```
-
-- 기능 하나당 인터페이스 하나. 파일 목록만 봐도 "이 앱이 무슨 일을 하는지" 보입니다.
-- 컨트롤러는 `RegisterRecordingUseCase` 만, Kafka 리스너는 `ValidateRecordingUseCase` 만 의존합니다.
-  필요한 것만 알게 하는 것(인터페이스 분리 원칙)입니다.
-- 입력은 `RegisterRecordingCommand`. 웹 요청 DTO(`RegisterRecordingRequest`) 를 그대로 받지 않습니다.
-  나중에 같은 유스케이스를 Kafka 나 CLI 에서 부를 때 HTTP 모양에 묶이지 않기 위해서입니다.
-
-## 2. 아웃바운드 포트
-
-```kotlin
-interface RecordingStore { fun save(...); fun findById(...); fun findAll(...) }
-interface RecordingEventPublisher { fun publish(event: RecordingEvent) }
-```
-
-서비스가 "필요한 기능"을 **자기 언어로** 정의합니다. `JpaRepository` 의 수십 개 메서드가 아니라
-딱 필요한 3개만 있습니다. 이 포트를 구현하는 건 어댑터의 몫입니다.
-
-## 3. `RecordingService`: 순서만 조율한다
-
-```kotlin
-override fun validate(recordingId: RecordingId): Recording {
-    val recording = recordingStore.findById(recordingId) ?: throw RecordingNotFoundException(recordingId)
-    if (recording.status != RecordingStatus.REGISTERED) return recording   // 멱등성
-
-    when (val result = qualityPolicy.evaluate(recording)) {               // 판단은 도메인에게
-        QualityResult.Passed -> recording.markValidated()
-        is QualityResult.Failed -> recording.reject(result.reasons)
-    }
-    val saved = recordingStore.save(recording)                             // 저장은 포트에게
-    eventPublisher.publish(RecordingValidated(...))                        // 발행도 포트에게
-    return saved
+interface GetRecordingQuery {
+    fun get(recordingId: RecordingId): Recording
+    fun list(): List<Recording>
 }
 ```
 
-서비스에는 `if (durationSeconds < 10)` 같은 비즈니스 판단이 없습니다. 그건 도메인 몫입니다.
-서비스는 "가져오고 → 시키고 → 저장하고 → 알린다"는 **흐름**만 압니다.
+- 기능 하나당 인터페이스 하나. 파일 이름만 봐도 "이 앱이 무슨 일을 하는지" 보입니다: **등록하기, 조회하기**.
+- 입력은 `RegisterRecordingCommand`. HTTP 요청 모양(`RegisterRecordingRequest`) 을 그대로 받지 않습니다.
+  나중에 HTTP 가 아닌 다른 입구에서 등록 기능을 부를 때 HTTP 모양에 묶이지 않기 위해서입니다.
 
-### 멱등성(idempotency) 이 왜 필요한가
+## 3. 아웃바운드 포트
 
-Kafka 는 기본적으로 **최소 한 번(at-least-once)** 전달합니다. 컨슈머가 처리를 끝내고 오프셋을 커밋하기 직전에
-죽으면, 재시작 후 같은 메시지를 다시 받습니다. 그래서 "같은 메시지를 두 번 처리해도 결과가 같게" 만들어야 합니다.
-여기서는 "이미 REGISTERED 가 아니면 아무것도 안 함" 으로 해결했고, `RecordingServiceTest.validateIsIdempotent` 가 검증합니다.
+```kotlin
+interface RecordingStore { fun save(...); fun findById(...); fun findAll() }
+interface RecordingEventPublisher { fun publish(event: RecordingRegistered) }
+```
 
-## 4. 왜 서비스에 `@Service` 를 안 붙였나
+서비스가 "필요한 기능"을 **자기 언어로** 정의합니다. "DB 에 INSERT" 가 아니라 "저장해줘",
+"Kafka 에 send" 가 아니라 "알려줘" 입니다. 어떻게 할지는 어댑터의 몫입니다.
+
+## 4. `RecordingService`: 순서만 정한다
+
+```kotlin
+class RecordingService(
+    private val recordingStore: RecordingStore,
+    private val eventPublisher: RecordingEventPublisher,
+    private val clock: Clock,
+) : RegisterRecordingUseCase, GetRecordingQuery {
+
+    override fun register(command: RegisterRecordingCommand): Recording {
+        val recording = Recording.register(...)           // 1) 도메인 객체 만들기 (값 검사 포함)
+        val saved = recordingStore.save(recording)        // 2) 저장해줘
+        eventPublisher.publish(RecordingRegistered(...))  // 3) 알려줘
+        return saved
+    }
+
+    override fun get(recordingId: RecordingId): Recording =
+        recordingStore.findById(recordingId) ?: throw RecordingNotFoundException(recordingId)
+
+    override fun list(): List<Recording> = recordingStore.findAll()
+}
+```
+
+- `: RegisterRecordingUseCase, GetRecordingQuery` → 두 약속을 모두 이 클래스 하나가 지킵니다.
+- 서비스에는 SQL 도, Kafka 코드도, HTTP 코드도 없습니다. **"만들고 → 저장하고 → 알린다"는 순서**만 있습니다.
+- `?: throw ...` → `findById` 가 null(없음)을 돌려주면 예외를 던집니다. 이 예외는 나중에 404 응답이 됩니다.
+- 값이 잘못되면 1)에서 예외가 나서 2), 3)은 실행되지 않습니다. 잘못된 데이터는 저장도 발행도 안 됩니다.
+
+## 5. 왜 서비스에 `@Service` 를 안 붙였나
 
 보통 Spring 예제는 `@Service class RecordingService` 로 씁니다. 이 프로젝트는 일부러 빼고
 `config/ApplicationConfig.kt` 에서 `@Bean` 으로 등록합니다.
 
 ```kotlin
 @Bean
-fun recordingService(store: RecordingStore, publisher: RecordingEventPublisher, policy: QualityPolicy, clock: Clock) =
-    RecordingService(store, publisher, policy, clock)
+fun recordingService(store: RecordingStore, publisher: RecordingEventPublisher, clock: Clock) =
+    RecordingService(store, publisher, clock)
 ```
 
-- application 계층이 Spring 을 import 하지 않게 됩니다 (ArchUnit 이 이걸 검사함).
+- application 계층이 Spring 을 import 하지 않게 됩니다 (ArchUnit 테스트가 이걸 검사함).
 - "무엇을 무엇에 연결했는지"가 한 파일에 모여서 보입니다. 01번 문서 4-2절의 "직접 new 해서 연결하기"를 이 파일이 대신 보여줍니다.
 - 실무에서는 `@Service` 정도는 허용하는 팀도 많습니다. 정답이 아니라 선택입니다.
 
-`Clock` 을 주입받는 것도 같은 이유입니다. `Instant.now()` 를 직접 부르면 테스트에서 시간을 고정할 수 없습니다.
+`Clock`(시계)을 주입받는 것도 같은 이유입니다. `Instant.now()` 를 직접 부르면 테스트에서 시간을 고정할 수 없습니다.
 
-## 5. 트랜잭션에 대해
+## 6. 알아두면 좋은 한계: 저장과 발행 사이
 
-`validate()` 는 "조회 → 저장 → 발행" 인데 하나의 DB 트랜잭션으로 묶여 있지 않습니다.
-학습용으로 단순하게 두었고, 저장은 Spring Data 의 `save()` 가 자체 트랜잭션으로 처리합니다.
-"DB 저장은 됐는데 Kafka 발행 전에 죽으면?" 문제는 07번 문서의 Outbox 패턴에서 다룹니다.
+`register()` 는 ① DB 저장 ② Kafka 발행을 차례로 합니다. ①과 ② 사이에 앱이 죽으면 DB 에는 있는데 Kafka 메시지는 안 나갑니다.
+연습용이라 그대로 두었고, 해결 방법(Outbox 패턴)은 07번 문서 마지막 절에 있습니다.
 
 ## 기억이 흐릿할 때 다시 볼 것
 
-- 서비스 = 흐름, 도메인 = 판단, 어댑터 = 기술.
+- 서비스 = 순서, 도메인 = 규칙, 어댑터 = 기술.
 - 포트 인터페이스는 application 이 소유하고 자기 언어로 정의한다.
-- 컨슈머가 부르는 유스케이스는 항상 "두 번 불려도 괜찮은가?" 를 먼저 생각한다.
+- 서비스는 약속(인터페이스)만 알기 때문에 진짜 DB 대신 가짜를 끼워서 테스트할 수 있다.

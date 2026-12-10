@@ -2,7 +2,6 @@ package com.example.recordinghub.application.port.outbound
 
 import com.example.recordinghub.domain.Recording
 import com.example.recordinghub.domain.RecordingId
-import com.example.recordinghub.domain.RecordingStatus
 
 /**
  * 아웃바운드 포트: "애플리케이션이 바깥 세상에게 부탁하는 일".
@@ -14,5 +13,5 @@ import com.example.recordinghub.domain.RecordingStatus
 interface RecordingStore {
     fun save(recording: Recording): Recording
     fun findById(recordingId: RecordingId): Recording?
-    fun findAll(status: RecordingStatus?): List<Recording>
+    fun findAll(): List<Recording>
 }
