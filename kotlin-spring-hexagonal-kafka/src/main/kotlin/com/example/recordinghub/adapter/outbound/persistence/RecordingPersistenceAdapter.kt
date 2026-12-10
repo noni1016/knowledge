@@ -3,7 +3,6 @@ package com.example.recordinghub.adapter.outbound.persistence
 import com.example.recordinghub.application.port.outbound.RecordingStore
 import com.example.recordinghub.domain.Recording
 import com.example.recordinghub.domain.RecordingId
-import com.example.recordinghub.domain.RecordingStatus
 import org.springframework.stereotype.Component
 
 /**
@@ -20,9 +19,7 @@ class RecordingPersistenceAdapter(
     override fun findById(recordingId: RecordingId): Recording? =
         repository.findById(recordingId.value).orElse(null)?.toDomain()
 
-    override fun findAll(status: RecordingStatus?): List<Recording> =
-        (if (status == null) repository.findAllByOrderByRegisteredAtDesc() else repository.findAllByStatusOrderByRegisteredAtDesc(status))
-            .map { it.toDomain() }
+    override fun findAll(): List<Recording> = repository.findAllByOrderByRegisteredAtDesc().map { it.toDomain() }
 
     private fun Recording.toEntity() = RecordingJpaEntity(
         id = id.value,
@@ -31,20 +28,16 @@ class RecordingPersistenceAdapter(
         durationSeconds = durationSeconds,
         sizeBytes = sizeBytes,
         storageUri = storageUri,
-        status = status,
-        rejectReasons = rejectReasons.joinToString("\n"),
         registeredAt = registeredAt,
     )
 
-    private fun RecordingJpaEntity.toDomain() = Recording.restore(
+    private fun RecordingJpaEntity.toDomain() = Recording(
         id = RecordingId(id),
         vehicleId = vehicleId,
         sensorType = sensorType,
         durationSeconds = durationSeconds,
         sizeBytes = sizeBytes,
         storageUri = storageUri,
-        status = status,
-        rejectReasons = if (rejectReasons.isBlank()) emptyList() else rejectReasons.split("\n"),
         registeredAt = registeredAt,
     )
 }

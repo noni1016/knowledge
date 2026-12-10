@@ -1,39 +1,53 @@
 # 03. 도메인 계층 (`domain/`)
 
-도메인 계층은 **"이 서비스가 다루는 세계의 규칙"** 만 담습니다.
-여기 있는 파일들은 Spring, JPA, Kafka, JSON 을 전혀 모릅니다. 그래서 가장 오래 살아남는 코드입니다.
+도메인 계층은 **"이 서비스가 다루는 대상과 그 규칙"** 만 담습니다.
+여기 있는 파일들은 Spring, JPA, Kafka, JSON 을 전혀 모릅니다. 그래서 기술을 바꿔도 가장 오래 살아남는 코드입니다.
 
-## 1. `Recording`: 상태를 가진 도메인 모델
+파일은 4개뿐입니다.
+
+| 파일 | 내용 |
+|---|---|
+| `Recording.kt` | 녹화 메타데이터 한 건 + 값 검사 규칙 |
+| `RecordingId.kt` | 녹화 ID (UUID 를 감싼 타입) |
+| `SensorType.kt` | 센서 종류 `CAMERA`, `LIDAR`, `RADAR` |
+| `RecordingRegistered.kt` | "녹화가 등록됐다"는 이벤트 |
+
+## 1. `Recording`: 녹화 한 건
 
 ```kotlin
-class Recording private constructor(...) {
-    var status: RecordingStatus = status
-        private set                      // 밖에서 recording.status = ... 금지
-
-    fun markValidated() {
-        check(status == RecordingStatus.REGISTERED) { "..." }
-        status = RecordingStatus.VALIDATED
+data class Recording(
+    val id: RecordingId,
+    val vehicleId: String,
+    val sensorType: SensorType,
+    val durationSeconds: Long,
+    val sizeBytes: Long,
+    val storageUri: String,
+    val registeredAt: Instant,
+) {
+    init {
+        require(vehicleId.isNotBlank()) { "vehicleId 는 비어 있을 수 없습니다." }
+        require(durationSeconds >= 0) { "durationSeconds 는 0 이상이어야 합니다." }
+        ...
     }
-    fun reject(reasons: List<String>) { ... }
 
     companion object {
-        fun register(...): Recording { require(...); ... }   // 새로 만들 때 (검증 O)
-        fun restore(...): Recording                          // DB 에서 꺼낼 때 (검증 X)
+        fun register(vehicleId, sensorType, ..., now): Recording = Recording(id = RecordingId.new(), ...)
     }
 }
 ```
 
-포인트:
+하나씩 읽으면:
 
-- **생성자를 막고(`private constructor`) 팩토리 메서드로만 만들게** 했습니다.
-  `register()` 는 입력값을 검증하고 상태를 `REGISTERED` 로 시작시킵니다.
-- **상태 변경은 의미 있는 메서드로만** 합니다. `status = VALIDATED` 를 아무 데서나 쓰면
-  "반려된 걸 다시 통과시키는" 버그가 생겨도 막을 방법이 없습니다.
-- `require` 는 "입력값이 잘못됨"(→ `IllegalArgumentException` → HTTP 400),
-  `check` 는 "지금 상태에서 할 수 없는 일"(→ `IllegalStateException` → HTTP 409) 입니다.
+- **`data class`**: 값을 담는 클래스. `val` 이라 한 번 만들면 값이 바뀌지 않습니다.
+- **`init { }`**: 객체가 만들어질 때마다 자동으로 실행되는 블록입니다. 여기서 규칙을 검사합니다.
+  `require(조건)` 이 거짓이면 `IllegalArgumentException` 이 나고 객체가 만들어지지 않습니다.
+  그래서 **"말이 안 되는 녹화 객체"는 프로그램 안에 존재할 수 없습니다.** 이 에러는 나중에 HTTP 400 응답이 됩니다 (05번).
+- **`companion object { fun register() }`**: 객체 없이 `Recording.register(...)` 로 부르는 함수입니다 (JS 의 `static`).
+  새 녹화를 등록할 때 새 ID 를 만들어 붙여주는 역할만 합니다.
 
-필드만 있는 "데이터 주머니"가 아니라, **데이터 + 그 데이터를 지키는 규칙**을 같이 가진 객체입니다.
-그래서 이 녹화의 상태가 이상하게 바뀌는 버그가 생기면, 찾아볼 곳은 이 파일 하나뿐입니다.
+> 규칙이 왜 컨트롤러가 아니라 여기 있나?
+> 컨트롤러에도 `@NotBlank` 같은 입력 검사가 있지만, 그건 HTTP 로 들어올 때만 적용됩니다.
+> 도메인에 두면 HTTP 든, 나중에 추가할 다른 입구든, 테스트 코드든 **어디서 만들어도 반드시 검사**됩니다.
 
 ## 2. `RecordingId`: value class
 
@@ -42,39 +56,21 @@ class Recording private constructor(...) {
 value class RecordingId(val value: UUID)
 ```
 
-그냥 `UUID` 를 써도 되지만, `fun validate(id: UUID)` 에 실수로 차량 ID 를 넣어도 컴파일러는 모릅니다.
-`RecordingId` 로 감싸면 타입이 달라져서 컴파일 단계에서 걸립니다. 런타임에는 그냥 UUID 라 비용이 없습니다.
+그냥 `UUID` 를 써도 되지만, `fun get(id: UUID)` 에 실수로 다른 UUID 를 넣어도 컴파일러는 모릅니다.
+`RecordingId` 로 감싸면 타입이 달라져서 컴파일 단계에서 걸립니다. 실행할 때는 그냥 UUID 라 비용이 없습니다.
 
-## 3. `QualityPolicy` 와 sealed `QualityResult`
-
-```kotlin
-sealed interface QualityResult {
-    data object Passed : QualityResult
-    data class Failed(val reasons: List<String>) : QualityResult
-}
-```
-
-- 품질 규칙은 `Recording` 하나만 보고 판단할 수 있지만, 기준값(최소 10초 등)을 바꿀 수 있게 따로 뺐습니다.
-- `sealed` 는 "결과는 이 두 종류뿐"이라고 컴파일러에게 알려줍니다.
-  `when (result)` 에서 `Failed` 처리를 빼먹으면 컴파일 에러가 납니다.
-- 실패 사유를 **하나에서 멈추지 않고 전부 모아서** 돌려줍니다. 데이터 엔지니어 입장에서 훨씬 쓸모 있습니다.
-
-자율주행 데이터 파이프라인에서 실제로 하는 검사(프레임 드랍, 타임스탬프 역전, 캘리브레이션 버전 불일치 등)를
-여기에 추가해 보는 게 09번 실습 과제 중 하나입니다.
-
-## 4. 도메인 이벤트
+## 3. `RecordingRegistered`: 도메인 이벤트
 
 ```kotlin
-data class RecordingRegistered(recordingId, vehicleId, sensorType, occurredAt) : RecordingEvent
-data class RecordingValidated(recordingId, passed, reasons, occurredAt) : RecordingEvent
+data class RecordingRegistered(recordingId, vehicleId, sensorType, storageUri, occurredAt)
 ```
 
-- 이름이 **과거형**입니다. "이미 일어난 사실"이라서 받는 쪽이 거절할 수 없습니다.
-- 도메인은 이벤트가 Kafka 로 가는지 모릅니다. JSON 모양도 모릅니다.
-  Kafka 메시지 모양은 `adapter/kafka/contract` 에 따로 있습니다 (07번).
+- 이름이 **과거형**입니다. "이미 일어난 사실"을 뜻합니다.
+- 도메인은 이 이벤트가 Kafka 로 가는지 모릅니다. JSON 모양도 모릅니다.
+  "Kafka 로 보낸다"는 결정과 JSON 변환은 어댑터(`RecordingKafkaPublisher`)가 합니다 (07번).
 
 ## 기억이 흐릿할 때 다시 볼 것
 
-- 도메인 클래스에 `import org.springframework` 나 `jakarta.persistence` 가 보이면 잘못된 것.
-- 상태는 `private set` + 의미 있는 메서드로만 바꾼다.
-- `require` → 400, `check` → 409 로 번역된다 (`ApiExceptionHandler`).
+- 도메인 파일에 `import org.springframework` 나 `jakarta.persistence` 가 보이면 잘못된 것.
+- 값 검사 규칙은 `init { require(...) }` 에. 잘못된 객체는 아예 만들어지지 않는다.
+- `require` 실패 → `IllegalArgumentException` → `ApiExceptionHandler` 가 400 으로 바꾼다.

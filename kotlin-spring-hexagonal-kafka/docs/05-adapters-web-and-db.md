@@ -42,7 +42,7 @@ API 는 외부와의 약속이라 도메인과 다른 속도로 바뀌어야 합
 ### 입력 검증은 두 군데에서
 
 - `@field:NotBlank`, `@field:Min(0)` (DTO): **형식** 검증. 빈 문자열, 음수 → 400.
-- `Recording.register()` 의 `require` (도메인): **규칙** 검증. 어떤 입구로 들어와도 반드시 적용됨.
+- `Recording` 의 `init { require(...) }` (도메인): **규칙** 검증. 어떤 입구로 들어와도 반드시 적용됨.
 
 ### 예외 → HTTP 상태 코드
 
@@ -52,7 +52,6 @@ API 는 외부와의 약속이라 도메인과 다른 속도로 바뀌어야 합
 |---|---|
 | `RecordingNotFoundException` | 404 |
 | `IllegalArgumentException` (require 실패, 잘못된 UUID) | 400 |
-| `IllegalStateException` (check 실패) | 409 |
 | `@Valid` 실패 | 400 (Spring 기본) |
 
 응답 형식은 표준 `ProblemDetail`(RFC 9457) 입니다.
@@ -72,7 +71,7 @@ API 는 외부와의 약속이라 도메인과 다른 속도로 바뀌어야 합
 **(Express + MySQL 이라면)** 이렇게 SQL 을 직접 썼을 거예요.
 
 ```js
-await db.query("INSERT INTO recordings (id, vehicle_id, status) VALUES (?, ?, ?)", [id, vehicleId, status]);
+await db.query("INSERT INTO recordings (id, vehicle_id, sensor_type) VALUES (?, ?, ?)", [id, vehicleId, sensorType]);
 const [rows] = await db.query("SELECT * FROM recordings WHERE id = ?", [id]);
 ```
 
@@ -84,22 +83,22 @@ DB 의 행(row) 을 객체로, 객체를 행으로 바꿔주는 이런 도구를
 
 ```kotlin
 interface RecordingJpaRepository : JpaRepository<RecordingJpaEntity, UUID> {
-    fun findAllByStatusOrderByRegisteredAtDesc(status: RecordingStatus): List<RecordingJpaEntity>
+    fun findAllByOrderByRegisteredAtDesc(): List<RecordingJpaEntity>
 }
 ```
 
 구현을 안 써도 Spring 이 메서드 이름을 해석해서
-`SELECT * FROM recordings WHERE status = ? ORDER BY registered_at DESC` 를 만들어 줍니다.
+`SELECT * FROM recordings ORDER BY registered_at DESC` 를 만들어 줍니다.
 `save`, `findById` 는 `JpaRepository` 에 기본으로 있습니다.
 
 ### JPA 엔티티와 도메인을 왜 나누나
 
 JPA 는 "인자 없는 생성자", "`var` 필드", "프록시를 위한 open 클래스" 같은 요구사항이 있습니다
 (`build.gradle.kts` 의 `kotlin("plugin.jpa")` 가 이걸 자동으로 맞춰줍니다).
-이걸 도메인 `Recording` 에 퍼뜨리면 `private set` 같은 보호 장치를 쓸 수 없게 됩니다.
+이걸 도메인 `Recording` 에 퍼뜨리면 `val`(바뀌지 않는 값) 같은 보호 장치를 쓸 수 없게 됩니다.
 그래서 어댑터 안에서 `toEntity()` / `toDomain()` 로 변환합니다.
 
-반려 사유 리스트를 줄바꿈으로 이어 붙여 한 컬럼에 저장하는 것도 "DB 사정"이라 어댑터 안에만 있습니다.
+테이블 구조가 바뀌어도(컬럼 이름 변경 등) 고칠 곳은 엔티티와 이 변환 함수뿐입니다.
 
 ### 테이블은 누가 만드나
 
@@ -112,7 +111,7 @@ PostgreSQL 에 직접 들어가서 보고 싶으면:
 ```bash
 docker exec -it recordinghub-postgres psql -U recordinghub -d recordinghub
 \dt
-select id, status, reject_reasons from recordings;
+select id, vehicle_id, sensor_type, registered_at from recordings;
 ```
 
 ## 기억이 흐릿할 때 다시 볼 것

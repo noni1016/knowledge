@@ -18,9 +18,6 @@ spring:
 
   kafka:
     bootstrap-servers: localhost:9092
-    consumer:
-      # 처음 붙는 컨슈머 그룹은 토픽의 맨 처음 메시지부터 읽는다.
-      auto-offset-reset: earliest
     producer:
       acks: all
       properties:

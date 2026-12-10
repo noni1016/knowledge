@@ -9,8 +9,6 @@ spring:
       ddl-auto: create-drop
     open-in-view: false
   kafka:
-    consumer:
-      auto-offset-reset: earliest
     producer:
       properties:
         max.block.ms: 5000

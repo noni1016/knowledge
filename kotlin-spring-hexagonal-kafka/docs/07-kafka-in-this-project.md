@@ -1,18 +1,45 @@
 # 07. 이 프로젝트의 Kafka 코드
 
-## 1. 메시지 계약 (`adapter/kafka/contract/KafkaContract.kt`)
+이 프로젝트에서 Kafka 는 **쓰기만** 합니다. 녹화가 등록되면 `recording.registered` 토픽에 메시지 1개를 씁니다.
+이 메시지를 읽는 건 이 서버가 아니라, 나중에 붙을 다른 프로그램(예: 학습 데이터 파이프라인)의 일입니다 (06번 0절).
+
+관련 파일은 3개입니다.
+
+| 파일 | 역할 |
+|---|---|
+| `adapter/kafka/contract/KafkaContract.kt` | 토픽 이름과 메시지(JSON) 모양 |
+| `adapter/outbound/kafka/RecordingKafkaPublisher.kt` | 실제로 Kafka 에 쓰는 코드 |
+| `config/KafkaConfig.kt` | 앱 시작 시 토픽 만들기 |
+
+그리고 Kafka 접속 주소는 `application.yml` 의 `spring.kafka.bootstrap-servers: localhost:9092` 에 있습니다.
+
+## 1. 메시지 계약 (`KafkaContract.kt`)
 
 ```kotlin
-object KafkaTopics { const val RECORDING_REGISTERED = "recording.registered"; ... }
-object ConsumerGroups { const val VALIDATOR = "recording-validator"; const val AUDIT = "recording-audit" }
-data class RecordingRegisteredMessage(val recordingId: String, val vehicleId: String, ...)
+object KafkaTopics {
+    const val RECORDING_REGISTERED = "recording.registered"
+}
+
+data class RecordingRegisteredMessage(
+    val recordingId: String,
+    val vehicleId: String,
+    val sensorType: String,
+    val storageUri: String,
+    val occurredAt: String,
+)
 ```
 
-- 도메인 이벤트를 그대로 직렬화하지 않고 **메시지 전용 클래스**를 둡니다. 메시지는 다른 팀/서비스가 읽는
-  공개 API 라서, 도메인 리팩터링이 다른 서비스를 깨뜨리면 안 되기 때문입니다.
-- 실무에서는 이 계약을 Avro/Protobuf 스키마 + Schema Registry 로 관리하는 경우가 많습니다.
+Kafka 에 실제로 들어가는 글자는 이런 JSON 입니다.
 
-## 2. 프로듀서 (`adapter/outbound/kafka/RecordingKafkaPublisher.kt`)
+```json
+{"recordingId":"132a020a-...","vehicleId":"robotaxi-001","sensorType":"CAMERA","storageUri":"s3://av-raw/.../front.mp4","occurredAt":"2026-12-10T11:02:34.190Z"}
+```
+
+도메인 이벤트(`RecordingRegistered`)를 그대로 JSON 으로 만들지 않고 메시지 전용 클래스를 따로 둔 이유:
+이 메시지는 **다른 프로그램이 읽는 공개된 약속**입니다. 도메인 코드를 고칠 때마다 메시지 모양이 바뀌면 읽는 쪽이 깨집니다.
+REST API 응답을 위해 `RecordingResponse` 를 따로 둔 것과 같은 이유입니다.
+
+## 2. 쓰는 코드 (`RecordingKafkaPublisher.kt`)
 
 ```kotlin
 @Component
@@ -20,69 +47,59 @@ class RecordingKafkaPublisher(
     private val kafkaTemplate: KafkaTemplate<String, String>,
     private val objectMapper: ObjectMapper,
 ) : RecordingEventPublisher {
-    override fun publish(event: RecordingEvent) {
-        val (topic, payload) = when (event) { ... }      // 도메인 이벤트 → 메시지
-        kafkaTemplate.send(topic, key, json).get(10, TimeUnit.SECONDS)   // key = recordingId
+
+    override fun publish(event: RecordingRegistered) {
+        val message = RecordingRegisteredMessage(...)            // 1) 도메인 이벤트 → 메시지 모양
+        val key = event.recordingId.toString()
+        val json = objectMapper.writeValueAsString(message)      // 2) 객체 → JSON 글자
+        kafkaTemplate.send(KafkaTopics.RECORDING_REGISTERED, key, json)   // 3) 토픽에 쓰기
+            .get(10, TimeUnit.SECONDS)
     }
 }
 ```
 
-- `KafkaTemplate` 은 Spring Boot 가 `application.yml` 의 `spring.kafka.*` 를 보고 자동으로 만들어 줍니다.
-- key 는 `recordingId` → 같은 녹화의 `registered` 와 `validated` 가 같은 파티션에 순서대로 들어갑니다.
-- `send()` 는 비동기라 원래는 바로 리턴합니다. 학습용으로 `.get()` 으로 결과를 기다려서,
-  Kafka 가 꺼져 있으면 HTTP 요청이 에러로 끝나도록 했습니다 (`max.block.ms: 5000` 으로 최대 5초).
+한 줄씩:
 
-## 3. 컨슈머 (`adapter/inbound/kafka/`)
+- `@Component`: Spring 이 이 객체를 만들어 보관합니다 (Bean). `RecordingService` 가 `RecordingEventPublisher` 를 달라고 하면 이게 들어갑니다.
+- `: RecordingEventPublisher`: 04번에서 본 아웃바운드 포트(약속)를 Kafka 로 구현한다는 뜻입니다.
+- `KafkaTemplate<String, String>`: Spring 이 `application.yml` 의 설정을 보고 만들어 주는 "Kafka 로 보내는 도구"입니다.
+  `<String, String>` 은 key 도 문자열, value 도 문자열이라는 뜻입니다.
+- `ObjectMapper`: 객체를 JSON 글자로 바꿔 주는 도구 (Jackson 라이브러리). **(Express 라면)** `JSON.stringify`.
+- `send(토픽, key, value)`: 메시지 하나를 씁니다.
+  - **key = recordingId**: Kafka 는 같은 key 를 항상 같은 파티션에 넣습니다. 같은 녹화에 대한 메시지가 여러 개 생겨도 순서가 지켜집니다 (06번).
+- `.get(10, TimeUnit.SECONDS)`: `send()` 는 원래 "보내기 시작했어"하고 바로 돌아옵니다(비동기).
+  연습용이라 결과를 최대 10초 기다려서, Kafka 가 꺼져 있으면 POST 요청이 에러로 끝나게 했습니다.
+  `application.yml` 의 `max.block.ms: 5000` 때문에 Kafka 에 아예 접속을 못 하면 5초 만에 포기합니다.
 
-```kotlin
-@KafkaListener(topics = [KafkaTopics.RECORDING_REGISTERED], groupId = ConsumerGroups.VALIDATOR)
-fun onRecordingRegistered(record: ConsumerRecord<String, String>) {
-    val message = objectMapper.readValue<RecordingRegisteredMessage>(record.value())
-    validateRecordingUseCase.validate(RecordingId.from(message.recordingId))
-}
-```
-
-- 컨트롤러와 똑같은 모양입니다: **입력을 번역 → 유스케이스 호출**. 입구가 HTTP 냐 Kafka 냐만 다릅니다.
-- 메서드가 예외 없이 끝나면 Spring Kafka 가 오프셋을 커밋합니다 ("처리 완료").
-- `AuditListener` 는 두 토픽을 구독하고 그룹이 다릅니다. 그래서 validator 와 **같은 메시지를 따로** 받습니다.
-
-## 4. 실패 처리: 재시도와 DLT (`config/KafkaConfig.kt`)
-
-메시지 하나가 계속 실패하면 어떻게 될까요? 아무 설정이 없으면 컨슈머는 그 메시지를 계속 재시도하느라
-**뒤에 있는 정상 메시지까지 전부 막힙니다** (poison pill 문제).
+## 3. 토픽 만들기 (`KafkaConfig.kt`)
 
 ```kotlin
 @Bean
-fun kafkaErrorHandler(kafkaTemplate: KafkaTemplate<String, String>): DefaultErrorHandler {
-    val recoverer = DeadLetterPublishingRecoverer(kafkaTemplate) { record, _ ->
-        TopicPartition(record.topic() + ".dlt", 0)
-    }
-    return DefaultErrorHandler(recoverer, FixedBackOff(1_000L, 2L)).apply {
-        addNotRetryableExceptions(JacksonException::class.java, IllegalArgumentException::class.java)
-    }
-}
+fun recordingRegisteredTopic(): NewTopic =
+    TopicBuilder.name(KafkaTopics.RECORDING_REGISTERED).partitions(3).replicas(1).build()
 ```
 
-1. 리스너에서 예외 발생 → 1초 쉬고 최대 2번 더 시도
-2. 그래도 실패 → 원본 메시지를 `recording.registered.dlt` 로 복사하고 원래 토픽의 오프셋은 넘어감
-3. JSON 파싱 실패 / 잘못된 UUID 는 몇 번을 해도 실패하니 **재시도 없이 바로** DLT 로
+`NewTopic` Bean 을 등록해두면 앱이 시작할 때 토픽이 없으면 만들어 줍니다.
 
-Spring Boot 는 `CommonErrorHandler` 타입 Bean 이 있으면 모든 `@KafkaListener` 에 자동으로 붙여줍니다.
+- `partitions(3)`: 토픽을 3조각으로 나눕니다. 나중에 읽는 프로그램이 최대 3개까지 나눠서 동시에 읽을 수 있습니다.
+- `replicas(1)`: 복사본 1개 (= 복사 안 함). 로컬에는 Kafka 가 1대뿐이라 1 이어야 합니다.
 
-직접 해보기:
+## 4. 직접 확인하기
+
+`docker compose up -d` 와 `./gradlew bootRun` 을 한 상태에서:
 
 ```bash
-# 깨진 JSON 을 일부러 넣기
-docker exec -i recordinghub-kafka /opt/kafka/bin/kafka-console-producer.sh --bootstrap-server localhost:9092 \
-  --topic recording.registered --property parse.key=true --property key.separator=: <<< 'broken-1:{oops'
+# 녹화 하나 등록
+bash scripts/demo.sh
 
-# DLT 확인 → 같은 메시지가 2개 보인다. 왜일까? (힌트: 컨슈머 그룹이 2개)
-docker exec recordinghub-kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 \
-  --topic recording.registered.dlt --from-beginning --property print.key=true --timeout-ms 5000
+# 토픽에 써진 메시지를 처음부터 읽어보기 (key 와 value 가 탭으로 구분돼 나옴)
+docker exec recordinghub-kafka /opt/kafka/bin/kafka-console-consumer.sh \
+  --bootstrap-server localhost:9092 --topic recording.registered \
+  --from-beginning --formatter-property print.key=true --timeout-ms 5000
 ```
 
-앱 로그에는 `DLT 로 이동: topic=recording.registered ...` 가 두 줄(validator, audit) 찍힙니다.
-DLT 에 쌓인 메시지는 원인을 고친 뒤 원래 토픽으로 다시 넣어 재처리하는 게 일반적입니다.
+`kafka-console-consumer.sh` 는 Kafka 에 들어 있는 "읽는 프로그램" 예제입니다. 이 서버가 아니라 **바깥의 다른 프로그램이 읽는다**는 게 바로 이런 모습입니다.
+브라우저로 보고 싶으면 Kafka UI(http://localhost:8081) → Topics → `recording.registered` → Messages.
 
 ## 5. docker-compose 의 리스너 설정 (가장 많이 막히는 곳)
 
@@ -91,31 +108,29 @@ KAFKA_LISTENERS: HOST://0.0.0.0:9092,DOCKER://0.0.0.0:29092,CONTROLLER://0.0.0.0
 KAFKA_ADVERTISED_LISTENERS: HOST://localhost:9092,DOCKER://kafka:29092
 ```
 
-Kafka 클라이언트는 처음 접속한 뒤 브로커에게 "앞으로 어디로 접속하면 돼?"를 물어보고,
-브로커가 알려준 주소(**advertised listener**)로 다시 접속합니다.
+Kafka 클라이언트는 처음 접속한 뒤 Kafka 에게 "앞으로 어디로 접속하면 돼?"를 물어보고,
+Kafka 가 알려준 주소(**advertised listener**)로 다시 접속합니다.
 
 - 내 PC 에서 도는 Spring 앱 → `localhost:9092` 로 접속 → `localhost:9092` 를 안내받음 ✅
 - 컨테이너 안의 kafka-ui → `kafka:29092` 로 접속 → `kafka:29092` 를 안내받음 ✅
 
 리스너를 하나만 두면 둘 중 한쪽이 "접속은 되는데 메시지가 안 오는" 상태가 됩니다.
-나중에 앱도 컨테이너로 옮기면 `SPRING_KAFKA_BOOTSTRAP_SERVERS=kafka:29092` 로 바꿔야 합니다.
 
-## 6. 아직 남아 있는 문제: 이중 쓰기 (dual write)
+## 6. 남아 있는 문제: 저장과 발행 사이 (Outbox 패턴)
 
 `RecordingService.register()` 는 ① DB 저장 ② Kafka 발행 을 순서대로 합니다.
-①과 ② 사이에 앱이 죽으면 DB 에는 있는데 이벤트는 영원히 안 나갑니다. 둘을 하나의 트랜잭션으로 묶을 수는 없습니다.
+①과 ② 사이에 앱이 죽으면 DB 에는 있는데 메시지는 영원히 안 나갑니다. DB 와 Kafka 를 하나로 묶어 "둘 다 하거나 둘 다 안 하거나"를 할 수는 없습니다.
 
 대표적인 해결책이 **Transactional Outbox 패턴**입니다.
 
-1. 녹화 저장과 같은 DB 트랜잭션 안에서 `outbox` 테이블에 이벤트 행을 INSERT
-2. 별도 스케줄러(또는 Debezium 같은 CDC)가 outbox 를 읽어 Kafka 로 발행하고 표시
+1. 녹화를 저장할 때, 같은 DB 안의 `outbox` 테이블에 "보낼 메시지"도 함께 저장 (DB 안이라 둘을 하나로 묶을 수 있음)
+2. 별도의 반복 작업이 `outbox` 테이블을 읽어 Kafka 로 보내고 "보냄" 표시
 
-헥사고날 구조 덕분에 이걸 도입해도 **`RecordingEventPublisher` 의 구현만 바꾸면** 됩니다.
-서비스 코드는 그대로입니다. 09번 실습 과제의 마지막 문제입니다.
+헥사고날 구조 덕분에 이걸 도입해도 **`RecordingEventPublisher` 의 구현만 바꾸면** 됩니다. 서비스 코드는 그대로입니다.
 
 ## 기억이 흐릿할 때 다시 볼 것
 
-- 리스너 = Kafka 용 컨트롤러. 번역하고 유스케이스 호출.
-- 예외 없이 끝나야 오프셋이 커밋된다.
-- 재시도해도 소용없는 에러는 바로 DLT 로.
+- 이 서버는 Kafka 에 쓰기만 한다. 읽는 건 다른 프로그램의 일.
+- 쓰는 코드는 `RecordingKafkaPublisher` 하나. "메시지 모양으로 바꾸고 → JSON 으로 바꾸고 → send".
+- key 를 같게 주면 같은 파티션 → 순서 보장.
 - 컨테이너 안/밖에서 접속 주소가 다르다 → advertised listener 2개.

@@ -31,7 +31,7 @@ Node Express + MySQL 로 로컬 서버를 띄워본 적이 있다면 군데군�
 | 구성 | 뜻 | 예 |
 |---|---|---|
 | **상태 코드** | 결과가 어땠는지 숫자로 | `200` 성공, `201` 새로 만들었음, `400` 요청이 잘못됨, `404` 없음, `409` 지금 상태에선 불가, `500` 서버 오류 |
-| **본문** | 결과 데이터 | `{"id": "abc-123", "status": "REGISTERED", ...}` |
+| **본문** | 결과 데이터 | `{"id": "abc-123", "vehicleId": "robotaxi-001", ...}` |
 
 ### JSON
 
@@ -46,8 +46,10 @@ Kotlin 코드 안에서는 객체로 다루고, 밖으로 나갈 때만 JSON 글
 |---|---|
 | `POST /api/recordings` | 녹화 메타데이터 등록 |
 | `GET /api/recordings/{id}` | 녹화 하나 조회 |
-| `GET /api/recordings?status=REJECTED` | 목록 조회 (상태로 거르기 가능) |
-| `GET /api/audit-logs` | 감사 로그 조회 |
+| `GET /api/recordings` | 전체 목록 조회 |
+
+POST 로 등록하면 서버는 두 가지를 합니다. ① DB 에 저장하고 ② Kafka 에 "녹화가 등록됐다"는 메시지를 씁니다.
+Kafka 에 쓴 메시지는 이 서버가 아니라 **다른 프로그램(예: 학습 데이터 파이프라인)이 읽어가는 용도**입니다 (06번).
 
 직접 보내보면 이렇게 생겼습니다 (`scripts/demo.sh` 에 있는 것과 같음).
 
@@ -67,10 +69,10 @@ curl -X POST http://localhost:8080/api/recordings \
 ```
 recordings 테이블
 ┌──────────┬──────────────┬─────────────┬─────────────┐
-│ id       │ vehicle_id   │ sensor_type │ status      │
+│ id       │ vehicle_id   │ sensor_type │ duration_s  │
 ├──────────┼──────────────┼─────────────┼─────────────┤
-│ abc-123  │ robotaxi-001 │ CAMERA      │ VALIDATED   │
-│ def-456  │ robotaxi-002 │ LIDAR       │ REJECTED    │
+│ abc-123  │ robotaxi-001 │ CAMERA      │ 60          │
+│ def-456  │ robotaxi-002 │ LIDAR       │ 120         │
 └──────────┴──────────────┴─────────────┴─────────────┘
 ```
 
@@ -123,11 +125,9 @@ Spring 코드에는 `@RestController`, `@GetMapping` 같은 표시가 많습니�
 | `@PostMapping`, `@GetMapping("/{id}")` | 함수 | "이 메서드+경로 요청이 오면 이 함수 실행" |
 | `@RequestBody` | 매개변수 | "요청 본문 JSON 을 이 객체로 바꿔서 넣어줘" |
 | `@PathVariable` | 매개변수 | 경로의 `{id}` 부분을 넣어줘 |
-| `@RequestParam` | 매개변수 | `?status=...` 부분을 넣어줘 |
 | `@Valid` | 매개변수 | DTO 에 적힌 검증 규칙(`@NotBlank` 등)을 검사해. 어기면 400 |
 | `@Component` | 클래스 | "이 클래스 객체 하나 만들어서 보관해줘" (아래 4-2) |
 | `@Configuration` + `@Bean` | 클래스 + 함수 | "이 함수가 돌려주는 객체를 보관해줘" (아래 4-2) |
-| `@KafkaListener` | 함수 | "이 Kafka 토픽에 메시지가 오면 이 함수 실행" |
 | `@Entity`, `@Table`, `@Id` | 클래스, 필드 | "이 클래스는 DB 테이블이야" (05번) |
 
 **(Express 라면)** `app.post("/api/recordings", handler)` 처럼 코드로 연결하던 것을, Spring 은 함수 위에 `@PostMapping` 꼬리표를 붙여서 연결합니다.
@@ -144,7 +144,7 @@ Spring 없이 직접 짜면 프로그램 시작할 때 이렇게 순서대로 �
 val jpaRepository = ...                                   // DB 연결 도구
 val store = RecordingPersistenceAdapter(jpaRepository)
 val publisher = RecordingKafkaPublisher(kafkaTemplate, objectMapper)
-val service = RecordingService(store, publisher, QualityPolicy(), Clock.systemUTC())
+val service = RecordingService(store, publisher, Clock.systemUTC())
 val controller = RecordingController(service, service)
 ```
 
@@ -173,7 +173,7 @@ Bean 을 등록하는 방법은 두 가지입니다.
 | 방법 | 어떻게 | 이 프로젝트에서 |
 |---|---|---|
 | 클래스에 꼬리표 | `@Component`, `@RestController` 를 붙인다 | 어댑터들 (컨트롤러, DB 어댑터, Kafka 어댑터) |
-| 설정 파일에서 직접 | `@Configuration` 클래스 안에 `@Bean` 함수 | `RecordingService`, `AuditLogService` (`config/ApplicationConfig.kt`) |
+| 설정 파일에서 직접 | `@Configuration` 클래스 안에 `@Bean` 함수 | `RecordingService` (`config/ApplicationConfig.kt`) |
 
 왜 서비스만 두 번째 방법을 쓰는지는 04번 문서에서 설명합니다.
 
@@ -202,21 +202,63 @@ Bean 을 등록하는 방법은 두 가지입니다.
 
 ## 6. 요청 하나가 처리되는 길 따라가기
 
-`POST /api/recordings` 요청 하나가 어떤 파일들을 지나가는지 순서대로 적었습니다.
 GitHub 에서 코드를 볼 때 이 순서로 파일을 열어보세요.
+코드는 모두 `src/main/kotlin/com/example/recordinghub/` 아래에 있습니다.
 
-| 순서 | 파일 | 하는 일 |
-|---|---|---|
-| 1 | `adapter/inbound/web/RecordingController.kt` | 요청을 받는다. JSON → `RegisterRecordingRequest` 객체 |
-| 2 | `adapter/inbound/web/RecordingDtos.kt` | 요청 객체를 `RegisterRecordingCommand` 로 바꾼다 |
-| 3 | `application/port/inbound/RegisterRecordingUseCase.kt` | 컨트롤러가 부르는 약속(인터페이스) |
-| 4 | `application/service/RecordingService.kt` | 약속의 실제 구현. `register()` 함수 |
-| 5 | `domain/Recording.kt` | `Recording.register(...)` 로 녹화 객체 생성 + 입력 검사 |
-| 6 | `adapter/outbound/persistence/RecordingPersistenceAdapter.kt` | DB 에 저장 |
-| 7 | `adapter/outbound/kafka/RecordingKafkaPublisher.kt` | Kafka 로 "등록됐다" 메시지 발행 |
-| 8 | (다시 컨트롤러) | 결과를 `RecordingResponse` 로 바꿔 201 응답 |
-| 9 | `adapter/inbound/kafka/RecordingValidatorListener.kt` | (조금 뒤) Kafka 메시지를 받아 품질 검사 시작 |
-| 10 | `domain/QualityPolicy.kt` | 품질 규칙으로 판단 → VALIDATED 또는 REJECTED |
+### 6-1. POST: 등록 → DB 저장 → Kafka 쓰기
+
+함수가 함수를 부르는 구조라서 **들여쓰기 = "안에서 부른다"** 로 읽으면 됩니다.
+5, 6, 7번은 모두 4번 `RecordingService.register()` 함수 **안에서** 차례로 불립니다.
+
+```
+1. RecordingController.register()                 adapter/inbound/web/RecordingController.kt
+   │  요청 JSON 이 RegisterRecordingRequest 객체로 바뀌어 들어옴
+   │
+   ├─ 2. request.toCommand()                       adapter/inbound/web/RecordingDtos.kt
+   │     요청 객체 → RegisterRecordingCommand 로 변환
+   │
+   ├─ 3~4. registerRecordingUseCase.register(command)
+   │     3. 컨트롤러는 약속(인터페이스)만 보고 부름   application/port/inbound/RegisterRecordingUseCase.kt
+   │     4. 실제로 실행되는 건 RecordingService      application/service/RecordingService.kt
+   │     │
+   │     ├─ 5. Recording.register(...)              domain/Recording.kt
+   │     │     녹화 객체 생성 + 값 검사 (빈 차량 ID, 음수 길이면 여기서 에러 → 400)
+   │     │
+   │     ├─ 6. recordingStore.save(recording)       adapter/outbound/persistence/RecordingPersistenceAdapter.kt
+   │     │     DB 에 INSERT
+   │     │
+   │     └─ 7. eventPublisher.publish(...)          adapter/outbound/kafka/RecordingKafkaPublisher.kt
+   │           Kafka 의 recording.registered 토픽에 메시지 쓰기
+   │
+   └─ 8. RecordingResponse.from(...)               adapter/inbound/web/RecordingDtos.kt
+         결과를 응답 모양으로 바꿔 201 응답
+```
+
+4번 함수의 실제 코드가 위 5~7번 그대로입니다.
+
+```kotlin
+override fun register(command: RegisterRecordingCommand): Recording {
+    val recording = Recording.register(...)              // 5
+    val saved = recordingStore.save(recording)           // 6
+    eventPublisher.publish(RecordingRegistered(...))     // 7
+    return saved                                         // → 8 로 돌아감
+}
+```
+
+같은 이름 `register` 가 두 개라 헷갈릴 수 있습니다. `RecordingService.register()`(4번, 순서 담당) 와
+`Recording.register()`(5번, 객체 생성 담당) 는 다른 함수입니다. 앞에 붙은 이름으로 구분하세요.
+`Recording.register` 는 `companion object` 안에 있어서 객체 없이 클래스 이름으로 바로 부릅니다 (JS 의 `static` 과 같음).
+
+### 6-2. GET: 조회
+
+```
+1. RecordingController.get(id)                     adapter/inbound/web/RecordingController.kt
+   └─ 2. getRecordingQuery.get(RecordingId.from(id))
+         └─ RecordingService.get()                 application/service/RecordingService.kt
+               └─ 3. recordingStore.findById(id)   adapter/outbound/persistence/RecordingPersistenceAdapter.kt
+                     DB 에서 SELECT. 없으면 RecordingNotFoundException → 404
+   └─ 4. RecordingResponse.from(...) → 200 응답
+```
 
 ## 기억이 흐릿할 때 다시 볼 것
 
