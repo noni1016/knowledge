@@ -1,0 +1,27 @@
+# 앱 설정 파일. "코드는 그대로 두고 바꾸고 싶은 값"을 적는다. (Node 의 .env 와 비슷한 역할)
+spring:
+  application:
+    name: recording-basic
+
+  datasource:
+    # mem: = 메모리 DB. 파일도, 설치도, Docker 도 필요 없다. 앱을 끄면 데이터가 사라진다.
+    url: jdbc:h2:mem:recordings
+    username: sa
+    password:
+
+  jpa:
+    hibernate:
+      # @Entity 클래스를 보고 테이블을 자동으로 만든다 (create-drop: 켤 때 만들고 끌 때 지움).
+      ddl-auto: create-drop
+    # 실행되는 SQL 을 콘솔에 찍어준다. "JPA 가 대신 SQL 을 만들어 준다"는 걸 눈으로 확인하는 용도.
+    show-sql: true
+    open-in-view: false
+
+  h2:
+    console:
+      # 브라우저에서 http://localhost:8080/h2-console 로 DB 안을 들여다볼 수 있다.
+      # 접속 화면의 JDBC URL 칸에 jdbc:h2:mem:recordings 를 넣고 Connect.
+      enabled: true
+
+server:
+  port: 8080
