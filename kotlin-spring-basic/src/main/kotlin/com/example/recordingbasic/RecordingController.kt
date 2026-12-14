@@ -3,9 +3,11 @@ package com.example.recordingbasic
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
+import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
@@ -55,4 +57,21 @@ class RecordingController(
     @GetMapping
     fun list(@RequestParam(required = false) vehicleId: String?): List<RecordingResponse> =
         recordingService.list(vehicleId).map { RecordingResponse.from(it) }
+
+    @DeleteMapping("/{id}")
+    fun delete(@PathVariable id: Long): ResponseEntity<Void> =
+        if (recordingService.delete(id)) ResponseEntity.noContent().build() // 204
+        else ResponseEntity.notFound().build() //404
+
+//    @PutMapping("/{id}")
+//    fun update(@PathVariable id: Long, @Valid @RequestBody request: RegisterRecordingRequest): ResponseEntity<RecordingResponse>{
+//        val updated = recordingService.update(id, request) ?: return ResponseEntity.notFound().build()
+//        return ResponseEntity.ok(RecordingResponse.from(updated))
+//    }
+
+    @PutMapping("/{id}")
+    fun update(@PathVariable id: Long, @Valid @RequestBody request: RegisterRecordingRequest): ResponseEntity<RecordingResponse>{
+        val updated = recordingService.update(id, request) ?: return ResponseEntity.notFound().build()
+        return ResponseEntity.ok(updated.toResponse())
+    }
 }

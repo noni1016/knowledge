@@ -40,4 +40,22 @@ class RecordingService(
     fun list(vehicleId: String?): List<Recording> =
         if (vehicleId == null) recordingRepository.findAll()
         else recordingRepository.findByVehicleId(vehicleId)
+
+    @Transactional
+    fun delete(id: Long): Boolean {
+        if (!recordingRepository.existsById(id)) return false
+        recordingRepository.deleteById(id)
+        return true
+    }
+
+    @Transactional
+    fun update(id: Long, request: RegisterRecordingRequest): Recording? {
+        val recording = recordingRepository.findById(id).orElse(null) ?: return null
+        recording.vehicleId = request.vehicleId
+        recording.sensorType = request.sensorType
+        recording.durationSeconds = request.durationSeconds
+        recording.sizeBytes = request.sizeBytes
+        recording.storageUri = request.storageUri
+        return recording
+    }
 }

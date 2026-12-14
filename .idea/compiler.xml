@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="JavacSettings">
+    <option name="ADDITIONAL_OPTIONS_OVERRIDE">
+      <module name="recording-basic" options="-parameters" />
+      <module name="recording-basic.main" options="-parameters" />
+      <module name="recording-basic.test" options="-parameters" />
+      <module name="recording-hub" options="-parameters" />
+      <module name="recording-hub.main" options="-parameters" />
+      <module name="recording-hub.test" options="-parameters" />
+    </option>
+  </component>
+</project>

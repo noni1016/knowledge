@@ -47,3 +47,14 @@ data class RecordingResponse(
         )
     }
 }
+
+/** 엔티티 → 응답 JSON 모양으로 옮겨 담기. recording.toResponse() 로 부른다. */
+fun Recording.toResponse() = RecordingResponse(
+    id = id!!, // 저장된 엔티티라 id 가 반드시 있다
+    vehicleId = vehicleId,
+    sensorType = sensorType,
+    durationSeconds = durationSeconds,
+    sizeBytes = sizeBytes,
+    storageUri = storageUri,
+    registeredAt = registeredAt,
+)

@@ -7,8 +7,10 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
+import org.springframework.test.web.servlet.put
 import tools.jackson.databind.ObjectMapper
 
 /**
@@ -19,8 +21,10 @@ import tools.jackson.databind.ObjectMapper
 @AutoConfigureMockMvc
 class RecordingApiTest {
 
-    @Autowired lateinit var mockMvc: MockMvc
-    @Autowired lateinit var objectMapper: ObjectMapper
+    @Autowired
+    lateinit var mockMvc: MockMvc
+    @Autowired
+    lateinit var objectMapper: ObjectMapper
 
     private fun postRecording(vehicleId: String): Long {
         val body = """
@@ -74,7 +78,49 @@ class RecordingApiTest {
     fun badRequest() {
         mockMvc.post("/api/recordings") {
             contentType = MediaType.APPLICATION_JSON
-            content = """{"vehicleId":"","sensorType":"CAMERA","durationSeconds":1,"sizeBytes":1,"storageUri":"s3://x"}"""
+            content =
+                """{"vehicleId":"","sensorType":"CAMERA","durationSeconds":1,"sizeBytes":1,"storageUri":"s3://x"}"""
         }.andExpect { status { isBadRequest() } }
+    }
+
+    @Test
+    @DisplayName("등록 --> 삭제하면 204, 같은 id 를 다시 조회하면 404")
+    fun postThenDelete() {
+        val id = postRecording("robotaxi-300")
+
+        // 삭제하면 204
+        mockMvc.delete("/api/recordings/$id").andExpect { status { isNoContent() } }
+
+        // 지워졌으니 다시 조회하면 404
+        mockMvc.get("/api/recordings/$id").andExpect { status { isNotFound() } }
+    }
+
+    @Test
+    @DisplayName("없는 id 를 삭제하면 404")
+    fun deleteNotFound() {
+        mockMvc.delete("/api/recordings/999999").andExpect {
+            status { isNotFound() }
+        }
+    }
+
+    @Test
+    @DisplayName("PUT 으로 수정하면 값이 바뀌고, GET으로 다시 봐도 바뀌어 있다")
+    fun putThenGet() {
+        val id = postRecording("robotaxi-400")
+
+        mockMvc.put("/api/recordings/$id") {
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"vehicleId":"robotaxi-401","sensorType":"LIDAR",
+            "durationSeconds":90,"sizeBytes":2000,"storageUri":"s3://changed"}"""
+        }.andExpect {
+            status { isOk() }
+            jsonPath("$.storageUri") { value("s3://changed") }
+        }
+
+        mockMvc.get("/api/recordings/$id").andExpect {
+            jsonPath("$.vehicleId") { value("robotaxi-401") }
+            jsonPath("$.sensorType") { value("LIDAR") }
+            jsonPath("$.storageUri") { value("s3://changed") }
+        }
     }
 }
